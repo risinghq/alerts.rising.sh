@@ -63,8 +63,12 @@ describe("the requests", () => {
     expect(status).toMatchObject({ services: [{ id: "sam", owner: "bots" }], incidents: [], mutes: [] });
   });
 
-  it("sends a test mail", async () => {
+  it("sends a test mail and remembers it", async () => {
     expect((await world.request("POST", "/v1/services/sam/test")).status).toBe(204);
     expect(world.subjects).toEqual(["Sam: test"]);
+    expect((await world.request("GET", "/v1/history")).status).toBe(403);
+
+    const history = await (await world.request("GET", "/v1/history", undefined, "ops-token")).json();
+    expect(history).toMatchObject([{ subject: "Sam: test" }]);
   });
 });

@@ -27,6 +27,51 @@ describe("a problem of one service", () => {
     expect(world.mails).toEqual([]);
   });
 
+  it("is told after one report, because a report stands until the next one", async () => {
+    const backup = { problems: [{ id: "failed", title: "The backup failed" }] };
+    const services = [
+      ["nightly", 86_400],
+      ["manual", undefined],
+    ] as const;
+    for (const [id, reportsEvery] of services) {
+      await world.request("PUT", `/v1/services/${id}`, { title: id, reportsEvery });
+      await world.request("PUT", `/v1/services/${id}/report`, backup);
+    }
+    await world.run(6);
+
+    expect(world.subjects.toSorted()).toEqual(["manual: The backup failed", "nightly: The backup failed"]);
+  });
+
+  it("is told when it keeps coming back, though it never lasts", async () => {
+    let minute = 0;
+    await world.addReporter("sam", undefined, () => (minute++ % 4 < 3 ? loggedOut() : {}));
+    await world.run(15);
+    expect(world.mails).toEqual([]);
+
+    await world.run(45);
+    expect(world.subjects).toEqual(["Sam: Not connected to WhatsApp"]);
+    expect(world.mails[0]!.text).toContain("comes and goes");
+  });
+
+  it("is told in the same conversation when it joins an open incident", async () => {
+    const problems = [{ id: "page", title: "The page cannot be read" }];
+    await world.addReporter("messages", undefined, () => ({ problems: [...problems] }));
+    await world.run(10);
+    problems.push({ id: "gateway", title: "The gateway does not answer" });
+    problems.push({ id: "queue", title: "Messages are not leaving" });
+    await world.run(4);
+    expect(world.mails).toHaveLength(1);
+
+    await world.run(30);
+    expect(world.subjects).toEqual([
+      "Messages: The page cannot be read",
+      "Re: Messages: The page cannot be read",
+    ]);
+    expect(world.mails[1]!.text).toContain("The gateway does not answer");
+    expect(world.mails[1]!.text).toContain("Messages are not leaving");
+    expect(world.mails[1]!.text).not.toContain("The page cannot be read");
+  });
+
   it("stays one incident while it comes and goes", async () => {
     let isBroken = true;
     await world.addReporter("sam", undefined, () => (isBroken ? loggedOut() : {}));
@@ -80,6 +125,20 @@ describe("a problem of one service", () => {
       "Messages: The page cannot be read",
       "Messages: The gateway does not answer",
     ]);
+  });
+
+  it("is one mail when many sites of the service fail together", async () => {
+    const probes = Array.from({ length: 40 }, (_, index) => ({
+      id: `site-${index}`,
+      title: `Site ${index} does not open`,
+      url: `https://site-${index}.example.org/`,
+    }));
+    await world.request("PUT", "/v1/services/sites", { title: "Sites", probes });
+    await world.run(3);
+    for (const { url } of probes) world.answers.set(url, "unreachable");
+    await world.run(20);
+
+    expect(world.subjects).toEqual(["Sites: 40 problems"]);
   });
 
   it("opens no incident while the service is muted", async () => {

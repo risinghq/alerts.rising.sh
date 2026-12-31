@@ -27,7 +27,7 @@ export const definitionBody = z.strictObject({
   url: address.optional(),
   /** How many seconds pass between two reports. Without it, silence means nothing. */
   reportsEvery: z.int().min(30).max(86_400).optional(),
-  probes: z.array(probe).max(20).refine(hasDistinctIds, distinct).default([]),
+  probes: z.array(probe).max(60).refine(hasDistinctIds, distinct).default([]),
 });
 
 export const reportBody = z.strictObject({

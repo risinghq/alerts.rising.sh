@@ -1,5 +1,5 @@
 import type { Digest } from "./digest";
-import { type Incident, type MailKind, type Member, isFailing } from "./incidents";
+import { type Incident, type MailKind, type Member, isFailing, untold } from "./incidents";
 import { formatDuration, formatTime } from "./time";
 
 export interface Mail {
@@ -11,7 +11,8 @@ export interface Mail {
 
 /** Gmail keeps mails in one conversation only while they share the subject. */
 export function incidentMail(incident: Incident, kind: MailKind): Mail {
-  const text = { opening: openingText, again: againText, recovery: recoveryText }[kind](incident);
+  const texts = { opening: openingText, more: moreText, again: againText, recovery: recoveryText };
+  const text = texts[kind](incident);
   if (kind === "opening" || !incident.thread) return { subject: subjectOf(incident), text };
 
   return { subject: `Re: ${incident.thread.subject}`, text, answers: incident.thread.messageId };
@@ -37,7 +38,16 @@ const openingText = (incident: Incident) =>
       ? `Nothing on ${incident.cause.host} has reported since ${formatTime(incident.brokeAt)}. It is off or has no internet.`
       : `Something has failed since ${formatTime(incident.brokeAt)}.`,
     list(incident.members.filter(isFailing)),
-    "You get one more mail, when it works again.",
+    "host" in incident.cause
+      ? "You get one more mail, when it works again."
+      : "The next mail comes when it works again, or when more of it breaks.",
+  );
+
+const moreText = (incident: Incident) =>
+  paragraphs(
+    "More of it is broken now:",
+    list(untold(incident)),
+    "The next mail comes when all of it works again, or when more of it breaks.",
   );
 
 const againText = (incident: Incident) =>
@@ -93,8 +103,9 @@ export const testMail = (title: string): Mail => ({
 
 const list = (members: Member[]) => members.map(describe).join("\n");
 
-function describe({ serviceTitle, title, detail, since, url }: Member): string {
-  const lines = [`- ${serviceTitle}: ${title}, since ${formatTime(since)}`, detail, url];
+function describe({ serviceTitle, title, detail, since, comesAndGoes, url }: Member): string {
+  const pattern = comesAndGoes ? "comes and goes since" : "since";
+  const lines = [`- ${serviceTitle}: ${title}, ${pattern} ${formatTime(since)}`, detail, url];
 
   return lines.filter((line) => line).join("\n  ");
 }
