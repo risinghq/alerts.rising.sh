@@ -44,7 +44,9 @@ report again.
 - `reportsEvery` is the seconds between two reports, from 30 to 86400. Without
   it, silence means nothing.
 - `probes` are up to 60 HTTPS addresses to ask each minute. Only a 2xx answer
-  within 10 seconds is good. A redirect is not.
+  within 10 seconds is good. A redirect is not. Two optional fields ask for
+  more: `status` is the one status that is good, such as 401 for an API that
+  needs a sign-in, and `text` must be in the body.
 
 ## Report
 
