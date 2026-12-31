@@ -11,7 +11,8 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
     "typecheck": "bun run types && tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "bun run --parallel format:check lint typecheck test && bun run build"
   },
   "dependencies": {
     "hono": "^5.0.7",
