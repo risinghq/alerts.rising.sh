@@ -1,0 +1,107 @@
+import { type Context, Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import type { z } from "zod";
+
+import type { Cause } from "./incidents";
+import { OPERATOR, ownerOf } from "./owners";
+import { definitionBody, muteBody, reportBody, serviceName } from "./requests";
+import { type Refusal, watch } from "./watch";
+
+type App = { Bindings: Env; Variables: { owner: string } };
+
+const refusals = {
+  unknown: [404, "No such service. Define it first."],
+  forbidden: [403, "Another owner defined this service."],
+  full: [409, "There are too many services."],
+} as const;
+
+const identify = createMiddleware<App>(async (context, next) => {
+  const owner = await ownerOf(context.req.header("Authorization"), context.env.TOKENS);
+  if (!owner) return context.json({ error: "The token is missing or wrong." }, 401);
+
+  context.set("owner", owner);
+  await next();
+});
+
+const onlyOperator = createMiddleware<App>(async (context, next) => {
+  if (context.get("owner") !== OPERATOR)
+    return context.json({ error: "Only the operator may do this." }, 403);
+
+  await next();
+});
+
+export const api = new Hono<App>();
+
+api.get("/health", async (context) =>
+  (await watch().isHealthy()) ? context.text("ok") : context.text("not healthy", 503),
+);
+
+api.use("/v1/*", identify);
+
+api.put("/v1/services/:id", async (context) => {
+  const id = serviceName.safeParse(context.req.param("id"));
+  if (!id.success) return context.json({ error: "The name of the service is not valid." }, 400);
+
+  return withBody(context, definitionBody, (definition) =>
+    watch().define(id.data, context.get("owner"), definition),
+  );
+});
+
+api.put("/v1/services/:id/report", (context) =>
+  withBody(context, reportBody, (report) =>
+    watch().report(context.req.param("id"), context.get("owner"), report),
+  ),
+);
+
+api.delete("/v1/services/:id", async (context) =>
+  answer(context, await watch().remove(context.req.param("id"), context.get("owner"))),
+);
+
+api.post("/v1/services/:id/test", async (context) =>
+  answer(context, await watch().sendTest(context.req.param("id"), context.get("owner"))),
+);
+
+api.get("/v1/status", onlyOperator, async (context) => context.json(await watch().status()));
+
+api.put("/v1/mutes/:kind/:name", onlyOperator, async (context) => {
+  const cause = causeOf(context.req.param("kind"), context.req.param("name"));
+  if (!cause) return context.notFound();
+
+  return withBody(context, muteBody, ({ minutes }) => watch().mute(cause, minutes));
+});
+
+api.delete("/v1/mutes/:kind/:name", onlyOperator, async (context) => {
+  const cause = causeOf(context.req.param("kind"), context.req.param("name"));
+  if (!cause) return context.notFound();
+
+  await watch().unmute(cause);
+
+  return context.body(null, 204);
+});
+
+function causeOf(kind: string, name: string): Cause | undefined {
+  if (kind === "hosts") return { host: name };
+  if (kind === "services") return { service: name };
+
+  return undefined;
+}
+
+/** Runs `apply` with a valid body. */
+async function withBody<Body>(
+  context: Context<App>,
+  schema: z.ZodType<Body>,
+  apply: (body: Body) => Promise<Refusal | undefined | void>,
+): Promise<Response> {
+  const body = schema.safeParse(await context.req.json().catch(() => undefined));
+  if (!body.success) return context.json({ error: "The body is not valid.", issues: body.error.issues }, 400);
+
+  return answer(context, await apply(body.data));
+}
+
+function answer(context: Context<App>, refusal: Refusal | undefined | void): Response {
+  if (!refusal) return context.body(null, 204);
+
+  const [status, error] = refusals[refusal];
+
+  return context.json({ error }, status);
+}
