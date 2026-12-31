@@ -1,3 +1,11 @@
 [tools]
 bun = "1.4.3"
 node = "24.22.0"
+
+[tasks.check]
+description = "Check the format, the lint rules, the types, the tests and the build"
+run = [
+  "bun install --frozen-lockfile",
+  "bun run --parallel format:check lint typecheck test",
+  "bun run build",
+]
