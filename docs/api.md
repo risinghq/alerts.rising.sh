@@ -12,6 +12,7 @@ error.
 | `DELETE /v1/services/NAME`               | Forgets it, without a mail              |
 | `POST /v1/services/NAME/test`            | Sends a test mail                       |
 | `GET /v1/status`                         | All services, incidents and mutes (ops) |
+| `GET /v1/history`                        | The mails of the last 90 days (ops)     |
 | `PUT /v1/mutes/{hosts,services}/NAME`    | Opens no new incident for it (ops)      |
 | `DELETE /v1/mutes/{hosts,services}/NAME` | Ends the mute (ops)                     |
 | `GET /health`                            | 200, or 503 when it cannot do its work  |
@@ -42,8 +43,8 @@ report again.
   none of yours.
 - `reportsEvery` is the seconds between two reports, from 30 to 86400. Without
   it, silence means nothing.
-- `probes` are HTTPS addresses to ask each minute. Only a 2xx answer within 10
-  seconds is good. A redirect is not.
+- `probes` are up to 60 HTTPS addresses to ask each minute. Only a 2xx answer
+  within 10 seconds is good. A redirect is not.
 
 ## Report
 

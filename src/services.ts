@@ -27,8 +27,10 @@ export interface Failure {
   detail?: string;
   url?: string;
   since: number;
-  /** The last time someone saw it fail. */
+  /** Until when it is known to fail. */
   confirmedAt: number;
+  /** It fails often, never for long. */
+  comesAndGoes?: boolean;
 }
 
 export interface Clock {
@@ -103,6 +105,10 @@ export const isSilent = (service: Service, clock: Clock): boolean =>
   service.reportsEvery !== undefined &&
   clock.now - lastHeard(service, clock) > patienceWith(service.reportsEvery);
 
+/** A report holds until the next one is due. */
+const standsUntil = ({ seenAt, reportsEvery }: Service, now: number) =>
+  reportsEvery === undefined ? now : Math.min(now, seenAt + reportsEvery * SECOND);
+
 export function failuresOf(service: Service, clock: Clock): Failure[] {
   const about = { service: service.id, serviceTitle: service.title, host: service.host };
 
@@ -131,7 +137,7 @@ export function failuresOf(service: Service, clock: Clock): Failure[] {
     ...about,
     ...failing,
     key: `${service.id}/report/${failing.id}`,
-    confirmedAt: service.seenAt,
+    confirmedAt: standsUntil(service, clock.now),
   }));
 
   return [...reported, ...probed];

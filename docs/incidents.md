@@ -7,13 +7,25 @@ or a service. The times below are constants in
 ## What opens one
 
 A service has a problem when it reports one, when a probe fails, or when it goes
-silent: two missed reports and one more minute.
+silent: two missed reports and one more minute. A reported problem stands until
+the next report is due, or until the next report when the service has no
+`reportsEvery`.
 
 A host is down when at least two of its services are silent and none of the
 others reported after them. Everything that fails on it then belongs to the
 host's incident. Otherwise each service has its own incident.
 
-The first mail goes out once a problem has lasted 5 minutes.
+The first mail goes out once a problem has lasted 5 minutes, or has failed in 15
+of the passes of the last hour. The mail then says that it comes and goes.
+
+## What adds to one
+
+A problem that begins within 30 minutes of an open incident of its service joins
+it. Once it has lasted 5 minutes, a reply in the same conversation names it. The
+reply waits until 10 minutes after the last mail, so that several share it.
+
+A host's incident sends no such reply: what fails on it is an effect of the
+outage.
 
 ## What closes one
 
@@ -26,9 +38,7 @@ own service.
 
 ## What stays quiet
 
-- A problem that ends within 5 minutes.
-- A problem that begins within 30 minutes of an open incident of its service. It
-  joins that incident.
+- A problem that ends within 5 minutes and does not keep coming back.
 - A cause that returns within 6 hours. It continues its last incident. A reply
   says that it is broken again only when that lasts 30 minutes.
 

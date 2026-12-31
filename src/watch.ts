@@ -1,18 +1,24 @@
 import { DurableObject, exports } from "cloudflare:workers";
 
 import { isDigestDue, readDigest } from "./digest";
-import { type Cause, type Incident, advance, causeKey, mailDue } from "./incidents";
+import { type Cause, type Incident, advance, causeKey, mailDue, recordMail } from "./incidents";
 import { type Mail, digestMail, incidentMail, testMail } from "./mails";
-import { ask } from "./probes";
+import { askAll } from "./probes";
+import type { FailedAt } from "./recurrence";
 import type { Definition, Report } from "./requests";
 import { type ProbeResult, type Service, applyProbes, applyReport, define } from "./services";
-import { MINUTE, localDay } from "./time";
+import { HOUR, MINUTE, SECOND, localDay } from "./time";
 
 /** Passes come each minute. After a longer pause, no silence before it counts. */
 const LONGEST_PAUSE = 3 * MINUTE;
 
 const HEALTHY_PASS_WITHIN = 5 * MINUTE;
 const HEALTHY_MAIL_WITHIN = 15 * MINUTE;
+
+/** A mail service that never answers must not stop the passes. */
+const MAIL_LEAVES_WITHIN = 30 * SECOND;
+
+const HISTORY_KEPT = 90 * 24 * HOUR;
 
 const MAX_SERVICES = 200;
 
@@ -40,7 +46,13 @@ export const watch = () => exports.Watch.getByName("main");
  */
 export class Watch extends DurableObject<Env> {
   private readonly store = this.ctx.storage.kv;
+  private readonly sql = this.ctx.storage.sql;
   private passing?: Promise<void>;
+
+  constructor(state: DurableObjectState, env: Env) {
+    super(state, env);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS mails (sentAt INTEGER, subject TEXT, text TEXT)");
+  }
 
   define(id: string, owner: string, definition: Definition): Refusal | undefined {
     const known = this.service(id);
@@ -78,6 +90,13 @@ export class Watch extends DurableObject<Env> {
     return { services: this.services(), incidents: this.incidents(), mutes: this.read<Mute>("mute/") };
   }
 
+  /** The mails that left, newest first. */
+  history() {
+    return this.sql
+      .exec<{ sentAt: number; subject: string; text: string }>("SELECT * FROM mails ORDER BY sentAt DESC")
+      .toArray();
+  }
+
   isHealthy(): boolean {
     const now = Date.now();
     const progress = this.progress();
@@ -94,121 +113,127 @@ export class Watch extends DurableObject<Env> {
   }
 
   private async runPass(): Promise<void> {
-    const results = await Promise.all(this.services().flatMap(({ probes }) => probes.map(ask)));
+    const results = await askAll(this.services().flatMap(({ probes }) => probes));
 
     const now = Date.now();
     const progress = this.startPass(now);
-    this.saveProbes(results, now);
-    this.saveIncidents(now, progress.watchingSince);
+    const services = this.saveProbes(results, now);
+    const incidents = this.saveIncidents(services, now, progress.watchingSince);
 
-    const sent = [...(await this.mailIncidents(now)), await this.mailDigest(progress, now)];
-    this.finishPass(
-      sent.every((isSent) => isSent),
-      now,
-    );
+    const isMorning = isDigestDue(progress.digestDay, now);
+    const [areMailed, isSummed] = await Promise.all([
+      this.mailIncidents(incidents, now),
+      isMorning ? this.mailDigest(services, incidents, now) : true,
+    ]);
+
+    this.store.put("progress", {
+      ...progress,
+      digestDay: isMorning && isSummed ? localDay(now) : progress.digestDay,
+      mailStuckSince: areMailed && isSummed ? undefined : (progress.mailStuckSince ?? now),
+    } satisfies Progress);
   }
 
   private startPass(now: number): Progress {
     const last = this.progress();
     const isContinuous = last !== undefined && now - last.passedAt <= LONGEST_PAUSE;
 
-    const progress = {
+    return {
       digestDay: localDay(now),
       ...last,
       passedAt: now,
       watchingSince: isContinuous ? last.watchingSince : now,
     };
-    this.store.put("progress", progress);
-
-    return progress;
   }
 
-  private finishPass(areSent: boolean, now: number): void {
-    const progress = this.progress()!;
-    this.store.put("progress", {
-      ...progress,
-      mailStuckSince: areSent ? undefined : (progress.mailStuckSince ?? now),
+  /** Reads the services again, because reports arrive while the probes wait. */
+  private saveProbes(results: ProbeResult[], now: number): Service[] {
+    return this.services().map((service) => {
+      const probed = applyProbes(service, results, now);
+      this.saveChanged(`service/${service.id}`, service, probed);
+
+      return probed;
     });
   }
 
-  private saveProbes(results: ProbeResult[], now: number): void {
-    for (const service of this.services()) {
-      if (service.probes.length === 0) continue;
-
-      const own = results.filter(({ probe }) => service.probes.some(({ url }) => url === probe.url));
-      this.save(applyProbes(service, own, now));
-    }
-  }
-
-  private saveIncidents(now: number, watchingSince: number): void {
+  private saveIncidents(services: Service[], now: number, watchingSince: number): Incident[] {
     const mutes = this.read<Mute>("mute/");
+    for (const { cause, until } of mutes) if (until <= now) this.unmute(cause);
+
     const muted = mutes.filter(({ until }) => until > now).map(({ cause }) => cause);
     const before = this.incidents();
-    const after = advance({ services: this.services(), incidents: before, muted }, { now, watchingSince });
+    const failedBefore = this.store.get<FailedAt>("failedAt") ?? {};
+    const world = { services, incidents: before, failedAt: failedBefore, muted };
+    const { incidents, failedAt } = advance(world, { now, watchingSince });
 
-    for (const { id } of before) {
-      if (!after.some((incident) => incident.id === id)) this.store.delete(`incident/${id}`);
+    const known = new Map(before.map((incident) => [incident.id, incident]));
+    for (const incident of incidents) {
+      this.saveChanged(`incident/${incident.id}`, known.get(incident.id), incident);
+      known.delete(incident.id);
     }
-    for (const incident of after) this.store.put(`incident/${incident.id}`, incident);
-    for (const { cause, until } of mutes) if (until <= now) this.unmute(cause);
+    for (const id of known.keys()) this.store.delete(`incident/${id}`);
+    this.saveChanged("failedAt", failedBefore, failedAt);
+
+    return incidents;
   }
 
-  private async mailIncidents(now: number): Promise<boolean[]> {
-    const due = this.incidents().flatMap((incident) => {
+  private async mailIncidents(incidents: Incident[], now: number): Promise<boolean> {
+    const sending = incidents.map(async (incident) => {
       const kind = mailDue(incident, now);
+      if (!kind) return true;
 
-      return kind ? [{ incident, kind }] : [];
-    });
+      const mail = incidentMail(incident, kind);
+      const messageId = await this.attempt(mail);
+      if (messageId === undefined) return false;
 
-    return Promise.all(
-      due.map(({ incident, kind }) =>
-        this.attempt(incidentMail(incident, kind), (messageId, { subject }) => {
-          const told = kind === "recovery" ? "recovered" : "broken";
-          const thread = incident.thread ?? { messageId, subject };
-          this.store.put(`incident/${incident.id}`, { ...incident, told, thread } satisfies Incident);
-        }),
-      ),
-    );
-  }
-
-  private async mailDigest({ digestDay }: Progress, now: number): Promise<boolean> {
-    if (!isDigestDue(digestDay, now)) return true;
-
-    const settle = () => this.store.put("progress", { ...this.progress()!, digestDay: localDay(now) });
-    const digest = readDigest(this.services(), this.incidents(), now);
-    if (digest) return this.attempt(digestMail(digest), settle);
-
-    settle();
-
-    return true;
-  }
-
-  /** Records a mail only once it left, so one that fails stays due for the next pass. */
-  private async attempt(mail: Mail, record: (messageId: string, mail: Mail) => void): Promise<boolean> {
-    try {
-      record(await this.send(mail), mail);
-      console.log({ message: "mail sent", subject: mail.subject });
+      const thread = incident.thread ?? { messageId, subject: mail.subject };
+      this.store.put(`incident/${incident.id}`, { ...recordMail(incident, kind, now), thread });
 
       return true;
+    });
+
+    return (await Promise.all(sending)).every((isSettled) => isSettled);
+  }
+
+  private async mailDigest(services: Service[], incidents: Incident[], now: number): Promise<boolean> {
+    const digest = readDigest(services, incidents, now);
+
+    return !digest || (await this.attempt(digestMail(digest))) !== undefined;
+  }
+
+  /** Returns the Message-ID, or undefined for a mail that did not leave and stays due. */
+  private async attempt(mail: Mail): Promise<string | undefined> {
+    try {
+      const messageId = await this.send(mail);
+      console.log({ message: "mail sent", subject: mail.subject });
+
+      return messageId;
     } catch (error) {
       console.error({ message: "mail not sent", subject: mail.subject, error: String(error) });
 
-      return false;
+      return undefined;
     }
   }
 
-  private async send({ subject, text, answers }: Mail): Promise<string> {
+  private async send(mail: Mail): Promise<string> {
+    const { subject, text, answers } = mail;
     const thread = answers ? { "In-Reply-To": answers, References: answers } : undefined;
 
-    const { messageId } = await this.env.MAIL.send({
+    const sending = this.env.MAIL.send({
       from: { name: "rising.sh alerts", email: this.env.SENDER },
       to: this.env.RECIPIENT,
       subject,
       text,
       headers: { "Auto-Submitted": "auto-generated", ...thread },
     });
+    const { messageId } = await within(MAIL_LEAVES_WITHIN, sending);
+    this.remember(mail, Date.now());
 
     return messageId;
+  }
+
+  private remember({ subject, text }: Mail, now: number): void {
+    this.sql.exec("INSERT INTO mails VALUES (?, ?, ?)", now, subject, text);
+    this.sql.exec("DELETE FROM mails WHERE sentAt < ?", now - HISTORY_KEPT);
   }
 
   private change(id: string, owner: string, apply: (service: Service) => void): Refusal | undefined {
@@ -226,7 +251,21 @@ export class Watch extends DurableObject<Env> {
 
   private save = (service: Service) => this.store.put(`service/${service.id}`, service);
 
+  /** Cloudflare bills each write, and most passes change nothing. */
+  private saveChanged<T>(key: string, before: T | undefined, after: T): void {
+    if (JSON.stringify(before) !== JSON.stringify(after)) this.store.put(key, after);
+  }
+
   private read<T>(prefix: string): T[] {
     return Array.from(this.store.list<T>({ prefix }), ([, value]) => value);
   }
+}
+
+async function within<T>(duration: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const lateness = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("No answer in time.")), duration);
+  });
+
+  return Promise.race([work, lateness]).finally(() => clearTimeout(timer));
 }

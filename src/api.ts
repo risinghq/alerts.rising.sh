@@ -63,6 +63,8 @@ api.post("/v1/services/:id/test", async (context) =>
 
 api.get("/v1/status", onlyOperator, async (context) => context.json(await watch().status()));
 
+api.get("/v1/history", onlyOperator, async (context) => context.json(await watch().history()));
+
 api.put("/v1/mutes/:kind/:name", onlyOperator, async (context) => {
   const cause = causeOf(context.req.param("kind"), context.req.param("name"));
   if (!cause) return context.notFound();

@@ -24,6 +24,7 @@ export class World {
   /** The answer of each probed address. One that is not here answers 200. */
   readonly answers = new Map<string, number | "unreachable">();
   isMailDown = false;
+  isMailHanging = false;
 
   private readonly reporters = new Map<string, () => Report | undefined>();
 
@@ -32,6 +33,7 @@ export class World {
 
     vi.spyOn(env.MAIL, "send").mockImplementation(async (mail) => {
       if (this.isMailDown) throw new Error("E_RATE_LIMIT_EXCEEDED");
+      if (this.isMailHanging) await new Promise(() => {});
       this.mails.push(mail as unknown as SentMail);
 
       return { messageId: `<mail-${this.mails.length}@example.org>` };
