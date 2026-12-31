@@ -19,12 +19,21 @@ export async function askAll(probes: Probe[]): Promise<ProbeResult[]> {
   return results;
 }
 
+async function judge(answer: Response, { status, text }: Probe): Promise<string | undefined> {
+  const isGood = status === undefined ? answer.ok : answer.status === status;
+  if (isGood && text !== undefined) {
+    return (await answer.text()).includes(text) ? undefined : `The answer does not contain "${text}".`;
+  }
+  await answer.body?.cancel();
+
+  return isGood ? undefined : `It answered with status ${answer.status}.`;
+}
+
 async function ask(probe: Probe): Promise<ProbeResult> {
   try {
     const answer = await fetch(probe.url, { signal: AbortSignal.timeout(ANSWER_WITHIN), redirect: "manual" });
-    await answer.body?.cancel();
 
-    return answer.ok ? { probe } : { probe, failure: `It answered with status ${answer.status}.` };
+    return { probe, failure: await judge(answer, probe) };
   } catch (error) {
     const isLate = error instanceof Error && error.name === "TimeoutError";
 

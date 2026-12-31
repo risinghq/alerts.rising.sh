@@ -23,6 +23,8 @@ export class World {
   readonly mails: SentMail[] = [];
   /** The answer of each probed address. One that is not here answers 200. */
   readonly answers = new Map<string, number | "unreachable">();
+  /** The body of each address that has one. */
+  readonly pages = new Map<string, string>();
   isMailDown = false;
   isMailHanging = false;
 
@@ -43,7 +45,7 @@ export class World {
       const answer = this.answers.get(String(address)) ?? 200;
       if (answer === "unreachable") throw new TypeError("connection refused");
 
-      return new Response("", { status: answer });
+      return new Response(this.pages.get(String(address)) ?? "", { status: answer });
     });
   }
 

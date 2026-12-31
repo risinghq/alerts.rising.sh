@@ -12,7 +12,15 @@ const address = z.url({ protocol: /^https$/ }).max(500);
 const hasDistinctIds = (items: { id: string }[]) => new Set(items.map(({ id }) => id)).size === items.length;
 const distinct = { error: "ids must be distinct" };
 
-const probe = z.strictObject({ id: name, title: line, url: address });
+const probe = z.strictObject({
+  id: name,
+  title: line,
+  url: address,
+  /** The one status that is good. Without it, each 2xx is. */
+  status: z.int().min(200).max(599).optional(),
+  /** What the body must contain. */
+  text: line.optional(),
+});
 
 const problem = z.strictObject({
   id: z.string().regex(/^[\w.:@-]{1,128}$/),

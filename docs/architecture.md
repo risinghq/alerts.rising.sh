@@ -49,12 +49,16 @@ table.
 | Notify again when the group holds a new alert | One reply that names what joined                   |
 | The notification log                          | `isTold` on each problem, and the `mails` table    |
 | A deadline on each notification               | 30 seconds for a mail                              |
-| Blackbox exporter                             | Probes                                             |
+| Blackbox exporter                             | Probes, with an expected status or text            |
 
 It has no metrics, query language or rule files. Services decide what a problem
 is and report it, which keeps this a Worker without a server.
 
 ## Its own failures
+
+A mail that bounces after it was accepted is noticed one mail late. Cloudflare
+then suppresses the recipient, so it refuses the next mail, and `/health`
+answers 503 as for any mail that does not leave.
 
 A pass that comes more than 3 minutes after the last one restarts the clock for
 silence, so an outage of this Worker is not blamed on the services.

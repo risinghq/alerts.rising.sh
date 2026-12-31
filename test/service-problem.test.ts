@@ -141,6 +141,23 @@ describe("a problem of one service", () => {
     expect(world.subjects).toEqual(["Sites: 40 problems"]);
   });
 
+  it("is an answer without the expected status or text", async () => {
+    const api = { id: "api", title: "The API fails", url: "https://api.example.org/me", status: 401 };
+    const page = { id: "page", title: "The page fails", url: "https://example.org/", text: "Shop" };
+    await world.request("PUT", "/v1/services/shop", { title: "Shop", probes: [api, page] });
+    world.answers.set(api.url, 401);
+    world.pages.set(page.url, "<h1>Shop</h1>");
+    await world.run(10);
+    expect(world.mails).toEqual([]);
+
+    world.answers.set(api.url, 200);
+    world.pages.set(page.url, "<h1>This domain is for sale</h1>");
+    await world.run(10);
+    expect(world.subjects).toEqual(["Shop: 2 problems"]);
+    expect(world.mails[0]!.text).toContain("It answered with status 200.");
+    expect(world.mails[0]!.text).toContain('The answer does not contain "Shop".');
+  });
+
   it("opens no incident while the service is muted", async () => {
     await world.addReporter("sam", undefined, loggedOut);
     await world.request("PUT", "/v1/mutes/services/sam", { minutes: 30 }, "ops-token");
