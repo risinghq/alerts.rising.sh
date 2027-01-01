@@ -8,7 +8,12 @@ export default defineConfig({
       miniflare: {
         bindings: {
           RECIPIENT: "operator@example.org",
-          TOKENS: JSON.stringify({ bots: "bots-token", school: "school-token", ops: "ops-token" }),
+          TOKENS: JSON.stringify({
+            bots: "bots-token",
+            school: "school-token",
+            ops: "ops-token",
+            cloudflare: "cloudflare-secret",
+          }),
         },
       },
     }),

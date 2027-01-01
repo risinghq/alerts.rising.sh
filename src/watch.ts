@@ -2,6 +2,7 @@ import { DurableObject, exports } from "cloudflare:workers";
 
 import { isDigestDue, readDigest } from "./digest";
 import { type Cause, type Incident, advance, causeKey, mailDue, recordMail } from "./incidents";
+import { type Issue, type IssueMessage, readIssue } from "./issues";
 import { type Mail, digestMail, incidentMail, testMail } from "./mails";
 import { askAll } from "./probes";
 import type { FailedAt } from "./recurrence";
@@ -30,6 +31,10 @@ interface Progress {
   mailStuckSince?: number;
 }
 
+interface HeardIssue extends Issue, Record<string, SqlStorageValue> {
+  heardAt: number;
+}
+
 interface Mute {
   cause: Cause;
   until: number;
@@ -52,6 +57,9 @@ export class Watch extends DurableObject<Env> {
   constructor(state: DurableObjectState, env: Env) {
     super(state, env);
     this.sql.exec("CREATE TABLE IF NOT EXISTS mails (sentAt INTEGER, subject TEXT, text TEXT)");
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS issues (id TEXT PRIMARY KEY, worker TEXT, title TEXT, heardAt INTEGER)",
+    );
   }
 
   define(id: string, owner: string, definition: Definition): Refusal | undefined {
@@ -76,6 +84,17 @@ export class Watch extends DurableObject<Env> {
     if (service.owner !== owner) return "forbidden";
 
     await this.send(testMail(service.title));
+  }
+
+  /** Keeps an open issue until a daily summary has told it. */
+  hearIssue(message: IssueMessage): void {
+    const heard = readIssue(message);
+    if (!heard) return;
+
+    const { id, worker, title } = heard.issue;
+    if (heard.isOpen)
+      this.sql.exec("INSERT OR REPLACE INTO issues VALUES (?, ?, ?, ?)", id, worker, title, Date.now());
+    else this.sql.exec("DELETE FROM issues WHERE id = ?", id);
   }
 
   mute(cause: Cause, minutes: number): void {
@@ -195,9 +214,20 @@ export class Watch extends DurableObject<Env> {
   }
 
   private async mailDigest(services: Service[], incidents: Incident[], now: number): Promise<boolean> {
-    const digest = readDigest(services, incidents, now);
+    const issues = this.issues();
+    const digest = readDigest(services, incidents, issues, now);
+    if (!digest) return true;
+    if ((await this.attempt(digestMail(digest))) === undefined) return false;
 
-    return !digest || (await this.attempt(digestMail(digest))) !== undefined;
+    this.forgetIssues(issues);
+
+    return true;
+  }
+
+  /** An issue that came back while the mail was leaving has a later time, and stays for tomorrow. */
+  private forgetIssues(told: HeardIssue[]): void {
+    for (const { id, heardAt } of told)
+      this.sql.exec("DELETE FROM issues WHERE id = ? AND heardAt = ?", id, heardAt);
   }
 
   /** Returns the Message-ID, or undefined for a mail that did not leave and stays due. */
@@ -247,6 +277,7 @@ export class Watch extends DurableObject<Env> {
   private service = (id: string) => this.store.get<Service>(`service/${id}`);
   private services = () => this.read<Service>("service/");
   private incidents = () => this.read<Incident>("incident/");
+  private issues = () => this.sql.exec<HeardIssue>("SELECT * FROM issues ORDER BY worker, heardAt").toArray();
   private progress = () => this.store.get<Progress>("progress");
 
   private save = (service: Service) => this.store.put(`service/${service.id}`, service);

@@ -3,7 +3,8 @@ import { createMiddleware } from "hono/factory";
 import type { z } from "zod";
 
 import type { Cause } from "./incidents";
-import { OPERATOR, ownerOf } from "./owners";
+import { ISSUES_SENDER, issueMessage } from "./issues";
+import { OPERATOR, holderOf, ownerOf } from "./owners";
 import { definitionBody, muteBody, reportBody, serviceName } from "./requests";
 import { type Refusal, watch } from "./watch";
 
@@ -35,6 +36,15 @@ export const api = new Hono<App>();
 api.get("/health", async (context) =>
   (await watch().isHealthy()) ? context.text("ok") : context.text("not healthy", 503),
 );
+
+/** Cloudflare sends its secret in a header of its own, not as a bearer token. */
+api.post("/issues", async (context) => {
+  const secret = context.req.header("cf-webhook-auth") ?? "";
+  if ((await holderOf(secret, context.env.TOKENS)) !== ISSUES_SENDER)
+    return context.json({ error: "The secret is missing or wrong." }, 401);
+
+  return withBody(context, issueMessage, (message) => watch().hearIssue(message));
+});
 
 api.use("/v1/*", identify);
 

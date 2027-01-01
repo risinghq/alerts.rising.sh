@@ -13,7 +13,7 @@ export default defineConfig({
     entrypoint,
     domains: ["alerts.rising.sh"],
     workersDev: false,
-    observability: { logs: { enabled: true } },
+    observability: { logs: { enabled: true }, issues: { enabled: true } },
     triggers: [triggers.scheduled({ schedule: "* * * * *" })],
     exports: { Watch: exports.durableObject({ storage: "sqlite" }) },
     env: {

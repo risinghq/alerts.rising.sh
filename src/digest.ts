@@ -1,4 +1,5 @@
 import type { Incident } from "./incidents";
+import type { Issue } from "./issues";
 import type { Service } from "./services";
 import { HOUR, localDay, localHour } from "./time";
 
@@ -13,13 +14,19 @@ export interface Digest {
   notes: { title: string; url?: string; lines: string[] }[];
   lasting: Incident[];
   repeated: Incident[];
+  issues: Issue[];
 }
 
 export const isDigestDue = (lastDay: string, now: number): boolean =>
   localDay(now) !== lastDay && localHour(now) >= SENT_AT_HOUR;
 
 /** What the operator should know today and no mail has said, or undefined on a good day. */
-export function readDigest(services: Service[], incidents: Incident[], now: number): Digest | undefined {
+export function readDigest(
+  services: Service[],
+  incidents: Incident[],
+  issues: Issue[],
+  now: number,
+): Digest | undefined {
   const notes = services
     .filter((service) => service.notes.length > 0)
     .map(({ title, url, notes: lines }) => ({ title, url, lines }));
@@ -29,5 +36,7 @@ export function readDigest(services: Service[], incidents: Incident[], now: numb
   );
   const repeated = incidents.filter(({ reopenedAt }) => reopenedAt !== undefined && now - reopenedAt < DAY);
 
-  return notes.length + lasting.length + repeated.length > 0 ? { notes, lasting, repeated } : undefined;
+  const isGoodDay = [notes, lasting, repeated, issues].every((found) => found.length === 0);
+
+  return isGoodDay ? undefined : { notes, lasting, repeated, issues };
 }
