@@ -1,0 +1,78 @@
+/* Only what every component shares: the font, the tokens and the bare elements. */
+
+/* The overrides center capitals in the line, as on rising.sh. */
+@font-face {
+  font-family: "Rising Display";
+  src: url("/rising-display.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: swap;
+  ascent-override: 85%;
+  descent-override: 15%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --ink: light-dark(#121314, #f1f2f3);
+  --muted: light-dark(#62666b, #9ba0a6);
+  --paper: light-dark(#fff, #101112);
+  --card: light-dark(#fff, #17191a);
+  --line: light-dark(#e6e7e9, #2a2d2f);
+  --hover: light-dark(#f5f6f7, #1f2223);
+
+  --unknown: light-dark(#dfe1e4, #33373a);
+  --works: light-dark(#1fa567, #2fb878);
+  --works-tint: light-dark(#e2f6ec, #122c20);
+  --short: light-dark(#efa51a, #f0b03c);
+  --short-tint: light-dark(#fdf2dc, #33270f);
+  --long: light-dark(#dd4438, #f0675b);
+  --long-tint: light-dark(#fde9e7, #381a17);
+
+  --radius: 10px;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Rising Display", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

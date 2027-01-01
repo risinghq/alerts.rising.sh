@@ -1,0 +1,25 @@
+.mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.mark path {
+  fill: none;
+  stroke: var(--card);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.works {
+  fill: var(--works);
+}
+
+.broken {
+  fill: var(--long);
+}
+
+.stale {
+  fill: var(--short);
+}

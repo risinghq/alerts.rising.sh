@@ -1,0 +1,60 @@
+.days {
+  position: relative;
+  display: flex;
+  gap: clamp(1px, 0.35%, 2px);
+  height: 18px;
+  border-radius: 2px;
+  touch-action: pan-y;
+}
+
+/* The bars are lower than a finger, so the place to touch reaches past them. */
+.days::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+.day {
+  flex: 1;
+  border-radius: 1px;
+  background: var(--unknown);
+}
+
+.works {
+  background: var(--works);
+}
+
+.short {
+  background: var(--short);
+}
+
+.long {
+  background: var(--long);
+}
+
+.chosen {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* It slides along its own width too, so it never leaves the row. */
+.tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: calc(var(--at) * 100%);
+  z-index: 1;
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+  translate: calc(var(--at) * -100%);
+}
+
+.date {
+  font-weight: 600;
+}

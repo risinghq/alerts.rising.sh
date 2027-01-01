@@ -1,7 +1,7 @@
-import type { Incident } from "./incidents";
-import type { Issue } from "./issues";
-import type { Service } from "./services";
-import { HOUR, localDay, localHour } from "./time";
+import type { Incident } from "../incidents/incidents";
+import type { Issue } from "../issues/issues";
+import type { Service } from "../checks/services";
+import { HOUR, localDay, localHour } from "../time";
 
 const SENT_AT_HOUR = 8;
 

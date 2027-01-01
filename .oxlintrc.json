@@ -1,6 +1,19 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc"],
+  "jsPlugins": ["eslint-plugin-solid"],
   "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": {
+    "solid/event-handlers": "error",
+    "solid/no-accessor-as-prop": "error",
+    "solid/no-destructure": "error",
+    "solid/no-react-specific-props": "error",
+    "solid/no-single-arg-create-effect": "error",
+    "solid/no-write-in-pure-computation": "error",
+    "solid/prefer-for": "error",
+    "solid/reactivity": "error",
+    "solid/removed-api": "error",
+    "solid/valid-use-server": "error"
+  },
   "ignorePatterns": ["dist", ".cloudflare"]
 }

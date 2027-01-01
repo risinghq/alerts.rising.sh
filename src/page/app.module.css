@@ -1,0 +1,12 @@
+.page {
+  display: grid;
+  gap: 24px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 16px 80px;
+}
+
+.failure {
+  padding: 48px 0;
+  color: var(--muted);
+}

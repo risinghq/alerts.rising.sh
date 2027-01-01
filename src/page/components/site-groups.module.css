@@ -1,0 +1,18 @@
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px 16px;
+  font-size: 17px;
+}
+
+.range {
+  color: var(--muted);
+  font-size: 15px;
+}

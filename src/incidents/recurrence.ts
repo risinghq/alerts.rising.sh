@@ -1,5 +1,5 @@
-import type { Failure } from "./services";
-import { HOUR } from "./time";
+import type { Failure } from "../checks/services";
+import { HOUR } from "../time";
 
 const WINDOW = HOUR;
 

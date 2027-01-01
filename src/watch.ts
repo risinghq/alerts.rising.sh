@@ -1,30 +1,25 @@
 import { DurableObject, exports } from "cloudflare:workers";
 
-import { isDigestDue, readDigest } from "./digest";
-import { type Cause, type Incident, advance, causeKey, mailDue, recordMail } from "./incidents";
-import { type Issue, type IssueMessage, readIssue } from "./issues";
-import { type Mail, digestMail, incidentMail, testMail } from "./mails";
-import { DAYS_SHOWN, type Outage, type Part, brokenParts, publicNames, statusOf } from "./outages";
-import { askAll } from "./probes";
-import type { FailedAt } from "./recurrence";
-import type { Definition, Report } from "./requests";
-import { type ProbeResult, type Service, applyProbes, applyReport, define } from "./services";
-import type { PublicStatus } from "./status-page";
-import { DAY, HOUR, MINUTE, SECOND, localDay } from "./time";
+import type { Definition, Report } from "./checks/definition";
+import { askAll } from "./checks/probes";
+import { type ProbeResult, type Service, applyProbes, applyReport, define } from "./checks/services";
+import { type Cause, type Incident, advance, causeKey, mailDue, recordMail } from "./incidents/incidents";
+import type { FailedAt } from "./incidents/recurrence";
+import { IssueLog } from "./issues/issue-log";
+import type { IssueMessage } from "./issues/issues";
+import { isDigestDue, readDigest } from "./mail/digest";
+import { digestMail, incidentMail, testMail } from "./mail/mails";
+import { Outbox } from "./mail/outbox";
+import { OutageLog } from "./status/outage-log";
+import { brokenSites, listedSites } from "./status/outages";
+import type { PublicStatus } from "./status/public-status";
+import { MINUTE, localDay } from "./time";
 
 /** Passes come each minute. After a longer pause, no silence before it counts. */
 const LONGEST_PAUSE = 3 * MINUTE;
 
 const HEALTHY_PASS_WITHIN = 5 * MINUTE;
 const HEALTHY_MAIL_WITHIN = 15 * MINUTE;
-
-/** A mail service that never answers must not stop the passes. */
-const MAIL_LEAVES_WITHIN = 30 * SECOND;
-
-const HISTORY_KEPT = 90 * 24 * HOUR;
-
-/** Cloudflare never says that an error has ended, so one that is not heard again is over. */
-const ISSUE_OPEN_FOR = 7 * 24 * HOUR;
 
 const MAX_SERVICES = 200;
 
@@ -36,12 +31,6 @@ interface Progress {
   issuesToldAt?: number;
   /** Since when mails do not leave. */
   mailStuckSince?: number;
-}
-
-type Row = Record<string, SqlStorageValue>;
-
-interface HeardIssue extends Issue, Row {
-  heardAt: number;
 }
 
 interface Mute {
@@ -58,23 +47,15 @@ export const watch = () => exports.Watch.getByName("main");
 
 /**
  * The one object that knows every service and incident. Requests write only
- * services and mutes. Only a pass writes incidents, so a report that arrives
- * while a mail is on its way cannot undo what the pass decided.
+ * services, mutes and issues. Only a pass writes incidents, so a report that
+ * arrives while a mail is on its way cannot undo what the pass decided.
  */
 export class Watch extends DurableObject<Env> {
   private readonly store = this.ctx.storage.kv;
-  private readonly sql = this.ctx.storage.sql;
+  private readonly outbox = new Outbox(this.ctx.storage.sql, this.env);
+  private readonly issues = new IssueLog(this.ctx.storage.sql);
+  private readonly outages = new OutageLog(this.ctx.storage.sql);
   private passing?: Promise<void>;
-
-  constructor(state: DurableObjectState, env: Env) {
-    super(state, env);
-    this.sql.exec("CREATE TABLE IF NOT EXISTS mails (sentAt INTEGER, subject TEXT, text TEXT)");
-    this.sql.exec(
-      "CREATE TABLE IF NOT EXISTS issues (id TEXT PRIMARY KEY, worker TEXT, title TEXT, heardAt INTEGER)",
-    );
-    this.sql.exec("CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, since INTEGER)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS outages (part TEXT, brokeAt INTEGER, endedAt INTEGER)");
-  }
 
   define(id: string, owner: string, definition: Definition): Refusal | undefined {
     const known = this.service(id);
@@ -97,17 +78,11 @@ export class Watch extends DurableObject<Env> {
     if (!service) return "unknown";
     if (service.owner !== owner) return "forbidden";
 
-    await this.send(testMail(service.title));
+    await this.outbox.send(testMail(service.title));
   }
 
   hearIssue(message: IssueMessage): void {
-    const heard = readIssue(message);
-    if (!heard) return;
-
-    const { id, worker, title } = heard.issue;
-    if (heard.isOpen)
-      this.sql.exec("INSERT OR REPLACE INTO issues VALUES (?, ?, ?, ?)", id, worker, title, Date.now());
-    else this.sql.exec("DELETE FROM issues WHERE id = ?", id);
+    this.issues.hear(message, Date.now());
   }
 
   mute(cause: Cause, minutes: number): void {
@@ -126,30 +101,25 @@ export class Watch extends DurableObject<Env> {
   open() {
     return {
       incidents: this.incidents().filter(({ closedAt }) => closedAt === undefined),
-      issues: this.issuesSince(Date.now() - ISSUE_OPEN_FOR),
+      issues: this.issues.open(Date.now()),
     };
   }
 
   /** The mails that left, newest first. */
   history() {
-    return this.sql
-      .exec<{ sentAt: number; subject: string; text: string }>("SELECT * FROM mails ORDER BY sentAt DESC")
-      .toArray();
+    return this.outbox.sent();
   }
 
-  /** All that anyone may read. Nothing of a probe leaves here but its public name. */
+  /** All that anyone may read. Nothing of a probe leaves here but its listing. */
   publicStatus(): PublicStatus {
-    const now = Date.now();
+    const readAt = Date.now();
     const checkedAt = this.progress()?.passedAt;
-    const names = publicNames(this.services());
-    const outages = this.outages().filter(({ part }) => names.has(part));
-    const parts = this.parts().filter(({ name }) => names.has(name));
 
     return {
-      parts: parts.map((part) => statusOf(part, outages, now)),
-      outages: outages.filter(({ endedAt }) => endedAt !== null),
+      sites: this.outages.sites(listedSites(this.services())),
+      readAt,
       checkedAt,
-      isCurrent: isRecent(checkedAt, now),
+      isCurrent: isRecent(checkedAt, readAt),
     };
   }
 
@@ -175,7 +145,7 @@ export class Watch extends DurableObject<Env> {
     const progress = this.startPass(now);
     const services = this.saveProbes(results, now);
     const incidents = this.saveIncidents(services, now, progress.watchingSince);
-    this.saveOutages(services, incidents, now);
+    this.outages.record(listedSites(services).keys(), brokenSites(services, incidents), now);
 
     const isMorning = isDigestDue(progress.digestDay, now);
     const [areMailed, isSummed] = await Promise.all([
@@ -234,55 +204,13 @@ export class Watch extends DurableObject<Env> {
     return incidents;
   }
 
-  /** Keeps what the status page shows. Incidents are forgotten after a day. */
-  private saveOutages(services: Service[], incidents: Incident[], now: number): void {
-    const known = new Set(this.parts().map(({ name }) => name));
-    const added = [...publicNames(services)].filter((name) => !known.has(name));
-    for (const name of added) this.sql.exec("INSERT INTO parts VALUES (?, ?)", name, now);
-
-    const broken = brokenParts(services, incidents);
-    const outages = this.outages();
-    const ongoing = new Set(outages.filter(({ endedAt }) => endedAt === null).map(({ part }) => part));
-
-    for (const part of ongoing) {
-      if (!broken.has(part))
-        this.sql.exec("UPDATE outages SET endedAt = ? WHERE part = ? AND endedAt IS NULL", now, part);
-    }
-    for (const [part, since] of broken) {
-      if (!ongoing.has(part)) this.startOutage(part, since, outages);
-    }
-
-    const oldest = now - DAYS_SHOWN * DAY;
-    if (outages.some(({ endedAt }) => endedAt !== null && endedAt < oldest))
-      this.sql.exec("DELETE FROM outages WHERE endedAt < ?", oldest);
-  }
-
-  /** A problem that comes and goes is one outage, dated from its first failure. */
-  private startOutage(part: string, since: number, outages: Outage[]): void {
-    const last = outages.find((outage) => outage.part === part);
-    if (last?.endedAt && last.endedAt >= since) {
-      const { brokeAt } = last;
-      this.sql.exec("UPDATE outages SET endedAt = NULL WHERE part = ? AND brokeAt = ?", part, brokeAt);
-
-      return;
-    }
-
-    this.sql.exec("INSERT INTO outages VALUES (?, ?, NULL)", part, since);
-  }
-
-  private parts = () => this.sql.exec<Part & Row>("SELECT * FROM parts ORDER BY name").toArray();
-
-  /** Newest first. */
-  private outages = () =>
-    this.sql.exec<Outage & Row>("SELECT * FROM outages ORDER BY brokeAt DESC, part").toArray();
-
   private async mailIncidents(incidents: Incident[], now: number): Promise<boolean> {
     const sending = incidents.map(async (incident) => {
       const kind = mailDue(incident, now);
       if (!kind) return true;
 
       const mail = incidentMail(incident, kind);
-      const messageId = await this.attempt(mail);
+      const messageId = await this.outbox.attempt(mail);
       if (messageId === undefined) return false;
 
       const thread = incident.thread ?? { messageId, subject: mail.subject };
@@ -300,54 +228,12 @@ export class Watch extends DurableObject<Env> {
     issuesToldAt: number,
     now: number,
   ): Promise<boolean> {
-    this.sql.exec("DELETE FROM issues WHERE heardAt <= ?", now - ISSUE_OPEN_FOR);
+    this.issues.forgetOld(now);
 
-    const digest = readDigest(services, incidents, this.issuesSince(issuesToldAt), now);
+    const digest = readDigest(services, incidents, this.issues.heardSince(issuesToldAt), now);
     if (!digest) return true;
 
-    return (await this.attempt(digestMail(digest))) !== undefined;
-  }
-
-  private issuesSince(time: number): HeardIssue[] {
-    return this.sql
-      .exec<HeardIssue>("SELECT * FROM issues WHERE heardAt > ? ORDER BY worker, heardAt", time)
-      .toArray();
-  }
-
-  /** Returns the Message-ID, or undefined for a mail that did not leave and stays due. */
-  private async attempt(mail: Mail): Promise<string | undefined> {
-    try {
-      const messageId = await this.send(mail);
-      console.log({ message: "mail sent", subject: mail.subject });
-
-      return messageId;
-    } catch (error) {
-      console.error({ message: "mail not sent", subject: mail.subject, error: String(error) });
-
-      return undefined;
-    }
-  }
-
-  private async send(mail: Mail): Promise<string> {
-    const { subject, text, answers } = mail;
-    const thread = answers ? { "In-Reply-To": answers, References: answers } : undefined;
-
-    const sending = this.env.MAIL.send({
-      from: { name: "rising.sh alerts", email: this.env.SENDER },
-      to: this.env.RECIPIENT,
-      subject,
-      text,
-      headers: { "Auto-Submitted": "auto-generated", ...thread },
-    });
-    const { messageId } = await within(MAIL_LEAVES_WITHIN, sending);
-    this.remember(mail, Date.now());
-
-    return messageId;
-  }
-
-  private remember({ subject, text }: Mail, now: number): void {
-    this.sql.exec("INSERT INTO mails VALUES (?, ?, ?)", now, subject, text);
-    this.sql.exec("DELETE FROM mails WHERE sentAt < ?", now - HISTORY_KEPT);
+    return (await this.outbox.attempt(digestMail(digest))) !== undefined;
   }
 
   private change(id: string, owner: string, apply: (service: Service) => void): Refusal | undefined {
@@ -373,13 +259,4 @@ export class Watch extends DurableObject<Env> {
   private read<T>(prefix: string): T[] {
     return Array.from(this.store.list<T>({ prefix }), ([, value]) => value);
   }
-}
-
-async function within<T>(duration: number, work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const lateness = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("No answer in time.")), duration);
-  });
-
-  return Promise.race([work, lateness]).finally(() => clearTimeout(timer));
 }

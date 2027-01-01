@@ -6,6 +6,8 @@ import { World } from "./world";
 const shop = "https://shop.example.org/";
 const office = "https://office.example.org/";
 
+const listing = { name: "Shop", group: "Stores", link: shop, about: "Sells bread." };
+
 let world: World;
 
 beforeEach(async () => {
@@ -14,7 +16,7 @@ beforeEach(async () => {
     title: "Sites",
     host: "basement",
     probes: [
-      { id: "shop", title: "The shop does not open", url: shop, public: "Shop" },
+      { id: "shop", title: "The shop does not open", url: shop, listing },
       { id: "office", title: "The office does not open", url: office },
     ],
   });
@@ -30,16 +32,14 @@ afterEach(async () => {
 let visits = 0;
 const visit = async () => (await world.request("GET", `/?visit=${visits++}`, undefined, "")).text();
 
-const daysWithOutage = (page: string) => /Days with an outage: (\d+)/.exec(page)?.[1];
-
 describe("the status page", () => {
   it("shows an outage after five minutes, and keeps it once it is over", async () => {
     await world.run(1);
-    expect(await visit()).toContain("Everything works");
+    expect(await visit()).toContain("All sites work");
 
     world.answers.set(shop, 500);
     await world.run(4);
-    expect(await visit()).toContain("Everything works");
+    expect(await visit()).toContain("All sites work");
 
     await world.run(10);
     expect(await visit()).toContain("Shop does not work");
@@ -47,9 +47,8 @@ describe("the status page", () => {
     world.answers.delete(shop);
     await world.run(1);
     const page = await visit();
-    expect(page).toContain("Everything works");
+    expect(page).toContain("All sites work");
     expect(page).toContain("for 14 min");
-    expect(daysWithOutage(page)).toBe("1");
   });
 
   it("counts an outage that returns at once as one", async () => {
@@ -65,22 +64,21 @@ describe("the status page", () => {
     expect((await visit()).match(/, for /g)).toHaveLength(1);
   });
 
-  it("marks each day an outage touched", async () => {
-    await world.run(1);
+  it("describes a broken site without being asked", async () => {
     world.answers.set(shop, 500);
-    await world.run(12 * 60);
+    await world.run(10);
 
-    expect(daysWithOutage(await visit())).toBe("2");
+    expect(await visit()).toContain("Sells bread.");
   });
 
-  it("tells nobody what was not made public", async () => {
+  it("tells nobody what was not listed", async () => {
     world.answers.set(shop, 500);
     world.answers.set(office, 500);
     await world.run(10);
     const page = await visit();
 
     expect(page).toContain("Shop does not work");
-    for (const secret of ["office", "Sites", "basement", "500", shop]) expect(page).not.toContain(secret);
+    for (const secret of ["office", "basement", "does not open"]) expect(page).not.toContain(secret);
   });
 
   it("does not say that all works once the checks have stopped", async () => {
