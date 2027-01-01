@@ -21,12 +21,17 @@ const MAIL_LEAVES_WITHIN = 30 * SECOND;
 
 const HISTORY_KEPT = 90 * 24 * HOUR;
 
+/** Cloudflare never says that an error has ended, so one that is not heard again is over. */
+const ISSUE_OPEN_FOR = 7 * 24 * HOUR;
+
 const MAX_SERVICES = 200;
 
 interface Progress {
   passedAt: number;
   watchingSince: number;
   digestDay: string;
+  /** The last summary told every issue heard until then. */
+  issuesToldAt?: number;
   /** Since when mails do not leave. */
   mailStuckSince?: number;
 }
@@ -86,7 +91,6 @@ export class Watch extends DurableObject<Env> {
     await this.send(testMail(service.title));
   }
 
-  /** Keeps an open issue until a daily summary has told it. */
   hearIssue(message: IssueMessage): void {
     const heard = readIssue(message);
     if (!heard) return;
@@ -107,6 +111,14 @@ export class Watch extends DurableObject<Env> {
 
   status() {
     return { services: this.services(), incidents: this.incidents(), mutes: this.read<Mute>("mute/") };
+  }
+
+  /** What is broken now. */
+  open() {
+    return {
+      incidents: this.incidents().filter(({ closedAt }) => closedAt === undefined),
+      issues: this.issuesSince(Date.now() - ISSUE_OPEN_FOR),
+    };
   }
 
   /** The mails that left, newest first. */
@@ -142,12 +154,13 @@ export class Watch extends DurableObject<Env> {
     const isMorning = isDigestDue(progress.digestDay, now);
     const [areMailed, isSummed] = await Promise.all([
       this.mailIncidents(incidents, now),
-      isMorning ? this.mailDigest(services, incidents, now) : true,
+      isMorning ? this.mailDigest(services, incidents, progress.issuesToldAt ?? 0, now) : true,
     ]);
+    const summary = isMorning && isSummed ? { digestDay: localDay(now), issuesToldAt: now } : undefined;
 
     this.store.put("progress", {
       ...progress,
-      digestDay: isMorning && isSummed ? localDay(now) : progress.digestDay,
+      ...summary,
       mailStuckSince: areMailed && isSummed ? undefined : (progress.mailStuckSince ?? now),
     } satisfies Progress);
   }
@@ -213,21 +226,24 @@ export class Watch extends DurableObject<Env> {
     return (await Promise.all(sending)).every((isSettled) => isSettled);
   }
 
-  private async mailDigest(services: Service[], incidents: Incident[], now: number): Promise<boolean> {
-    const issues = this.issues();
-    const digest = readDigest(services, incidents, issues, now);
+  private async mailDigest(
+    services: Service[],
+    incidents: Incident[],
+    issuesToldAt: number,
+    now: number,
+  ): Promise<boolean> {
+    this.sql.exec("DELETE FROM issues WHERE heardAt <= ?", now - ISSUE_OPEN_FOR);
+
+    const digest = readDigest(services, incidents, this.issuesSince(issuesToldAt), now);
     if (!digest) return true;
-    if ((await this.attempt(digestMail(digest))) === undefined) return false;
 
-    this.forgetIssues(issues);
-
-    return true;
+    return (await this.attempt(digestMail(digest))) !== undefined;
   }
 
-  /** An issue that came back while the mail was leaving has a later time, and stays for tomorrow. */
-  private forgetIssues(told: HeardIssue[]): void {
-    for (const { id, heardAt } of told)
-      this.sql.exec("DELETE FROM issues WHERE id = ? AND heardAt = ?", id, heardAt);
+  private issuesSince(time: number): HeardIssue[] {
+    return this.sql
+      .exec<HeardIssue>("SELECT * FROM issues WHERE heardAt > ? ORDER BY worker, heardAt", time)
+      .toArray();
   }
 
   /** Returns the Message-ID, or undefined for a mail that did not leave and stays due. */
@@ -277,7 +293,6 @@ export class Watch extends DurableObject<Env> {
   private service = (id: string) => this.store.get<Service>(`service/${id}`);
   private services = () => this.read<Service>("service/");
   private incidents = () => this.read<Incident>("incident/");
-  private issues = () => this.sql.exec<HeardIssue>("SELECT * FROM issues ORDER BY worker, heardAt").toArray();
   private progress = () => this.store.get<Progress>("progress");
 
   private save = (service: Service) => this.store.put(`service/${service.id}`, service);

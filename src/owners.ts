@@ -3,6 +3,9 @@ const encoder = new TextEncoder();
 /** May read everything and mute anything. The others only touch the services they defined. */
 export const OPERATOR = "ops";
 
+/** May read what is broken now, and nothing else. */
+export const AGENTS = "agents";
+
 /** Who sends a request with this Authorization header. */
 export async function ownerOf(
   authorization: string | undefined,

@@ -4,7 +4,7 @@ import type { z } from "zod";
 
 import type { Cause } from "./incidents";
 import { ISSUES_SENDER, issueMessage } from "./issues";
-import { OPERATOR, holderOf, ownerOf } from "./owners";
+import { AGENTS, OPERATOR, holderOf, ownerOf } from "./owners";
 import { definitionBody, muteBody, reportBody, serviceName } from "./requests";
 import { type Refusal, watch } from "./watch";
 
@@ -24,12 +24,15 @@ const identify = createMiddleware<App>(async (context, next) => {
   await next();
 });
 
-const onlyOperator = createMiddleware<App>(async (context, next) => {
-  if (context.get("owner") !== OPERATOR)
-    return context.json({ error: "Only the operator may do this." }, 403);
+const only = (...allowed: string[]) =>
+  createMiddleware<App>(async (context, next) => {
+    if (!allowed.includes(context.get("owner")))
+      return context.json({ error: "This token may not do this." }, 403);
 
-  await next();
-});
+    await next();
+  });
+
+const onlyOperator = only(OPERATOR);
 
 export const api = new Hono<App>();
 
@@ -70,6 +73,8 @@ api.delete("/v1/services/:id", async (context) =>
 api.post("/v1/services/:id/test", async (context) =>
   answer(context, await watch().sendTest(context.req.param("id"), context.get("owner"))),
 );
+
+api.get("/v1/open", only(OPERATOR, AGENTS), async (context) => context.json(await watch().open()));
 
 api.get("/v1/status", onlyOperator, async (context) => context.json(await watch().status()));
 

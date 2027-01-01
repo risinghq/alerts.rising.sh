@@ -41,6 +41,13 @@ async function runPastEight(beforeIt: number) {
   await world.run(10);
 }
 
+async function openIssues() {
+  const response = await world.request("GET", "/v1/open", undefined, "agents-token");
+  const { issues } = await response.json<{ issues: { id: string }[] }>();
+
+  return issues.map(({ id }) => id);
+}
+
 describe("an issue from Cloudflare", () => {
   beforeEach(() => world.run(1));
 
@@ -54,6 +61,24 @@ describe("an issue from Cloudflare", () => {
     expect(world.mails.map(({ text }) => text)).toEqual([
       "New errors in the code:\n- shop: TypeError · No such order",
     ]);
+  });
+
+  it("is open for agents at once, and after the summary, until it is resolved", async () => {
+    await world.hearIssue(message());
+    expect(await openIssues()).toEqual(["53de6e86"]);
+
+    await runPastEight(beforeEight);
+    expect(await openIssues()).toEqual(["53de6e86"]);
+
+    await world.hearIssue(message({ status: "ISSUE_STATUS_RESOLVED" }));
+    expect(await openIssues()).toEqual([]);
+  });
+
+  it("is over when it was not heard for a week", async () => {
+    await world.hearIssue(message());
+    vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
+
+    expect(await openIssues()).toEqual([]);
   });
 
   it("waits for a summary that leaves", async () => {
@@ -71,7 +96,10 @@ describe("an issue from Cloudflare", () => {
       name: "was resolved before the summary",
       messages: [message(), message({ status: "ISSUE_STATUS_RESOLVED" })],
     },
-    { name: "is a scanner at the door", messages: [message({ type: "ISSUE_TYPE_SECURITY" })] },
+    {
+      name: "is a scanner at the door",
+      messages: [message({ title: "Potential vulnerability scan: requests for /.env" })],
+    },
   ])("is left out when it $name", async ({ messages }) => {
     for (const each of messages) await world.hearIssue(each);
     await runPastEight(beforeEight);

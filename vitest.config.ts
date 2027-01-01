@@ -12,6 +12,7 @@ export default defineConfig({
             bots: "bots-token",
             school: "school-token",
             ops: "ops-token",
+            agents: "agents-token",
             cloudflare: "cloudflare-secret",
           }),
         },
