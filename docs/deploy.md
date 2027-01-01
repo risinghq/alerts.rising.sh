@@ -20,5 +20,11 @@ The sender is in [cloudflare.config.ts](../cloudflare.config.ts). Its domain
 must be a sending domain of Cloudflare Email Service. Use one that sends nothing
 else: a spam complaint blocks the recipient for the whole domain.
 
+To hear of errors in the code of other Workers, add a token for the owner
+`cloudflare`. In each Cloudflare account, create a webhook to `/issues` with that
+token as its secret, and send it the notifications "Workers Observability issue
+detected" and "issue status changed". Each Worker needs
+`observability.issues.enabled` in its own config.
+
 `GET /health` answers 503 when no pass ran for 5 minutes or mail has failed
 for 15. Watch it from somewhere else.
