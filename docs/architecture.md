@@ -16,7 +16,9 @@ Each minute the cron trigger in [index.ts](../src/index.ts) calls `Watch.pass`:
 1. Ask every probed address ([probes.ts](../src/probes.ts)).
 2. List what fails now, silence included ([services.ts](../src/services.ts)).
 3. Move the incidents on ([incidents.ts](../src/incidents.ts)).
-4. Send the mails that are due ([mails.ts](../src/mails.ts)), and at 8:00 the
+4. Record the outages of public parts ([outages.ts](../src/outages.ts)), which
+   the [status page](status.md) shows.
+5. Send the mails that are due ([mails.ts](../src/mails.ts)), and at 8:00 the
    daily summary ([digest.ts](../src/digest.ts)).
 
 A pass writes a record only when it changed. The recent failures that have not

@@ -20,6 +20,8 @@ const probe = z.strictObject({
   status: z.int().min(200).max(599).optional(),
   /** What the body must contain. */
   text: line.optional(),
+  /** Its name on the status page, which anyone can read. Without it, the page leaves it out. */
+  public: line.optional(),
 });
 
 const problem = z.strictObject({

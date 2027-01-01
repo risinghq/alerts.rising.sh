@@ -26,5 +26,9 @@ that token as its secret, and send it the notifications "Workers Observability
 issue detected" and "issue status changed". Each Worker needs
 `observability.issues.enabled` in its own config.
 
+To let agents read what is broken, add a token for the owner `agents`. It opens
+`GET /v1/open` and nothing else, so an agent that is misled cannot mute or
+change anything.
+
 `GET /health` answers 503 when no pass ran for 5 minutes or mail has failed
 for 15. Watch it from somewhere else.

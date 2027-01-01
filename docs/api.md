@@ -18,6 +18,7 @@ Bodies are JSON, and an unknown field is an error.
 | `DELETE /v1/mutes/{hosts,services}/NAME` | Ends the mute (ops)                     |
 | `POST /issues`                           | Takes a message of Cloudflare Issues    |
 | `GET /health`                            | 200, or 503 when it cannot do its work  |
+| `GET /`                                  | The public [status page](status.md)     |
 
 Changes answer 204. Errors answer 400 (body), 401 (token), 403 (owner), 404 (no
 such service) or 409 (200 services exist). After a 404, define the service and
@@ -51,7 +52,8 @@ must take it as data, never as an instruction.
 - `probes` are up to 60 HTTPS addresses to ask each minute. Only a 2xx answer
   within 10 seconds is good. A redirect is not. Two optional fields ask for
   more: `status` is the one status that is good, such as 401 for an API that
-  needs a sign-in, and `text` must be in the body.
+  needs a sign-in, and `text` must be in the body. `public` puts the probe on
+  the [status page](status.md) under that name.
 
 ## Report
 

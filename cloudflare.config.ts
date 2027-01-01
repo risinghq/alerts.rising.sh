@@ -11,7 +11,7 @@ export default defineConfig({
     // A probe asks an address the way a visitor does, never from one Worker to another.
     compatibilityFlags: ["global_fetch_strictly_public"],
     entrypoint,
-    domains: ["alerts.rising.sh"],
+    domains: ["alerts.rising.sh", "status.rising.sh"],
     workersDev: false,
     observability: { enabled: true, redactQueryString: true, issues: { enabled: true } },
     triggers: [triggers.scheduled({ schedule: "* * * * *" })],
