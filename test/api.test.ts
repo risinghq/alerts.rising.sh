@@ -18,6 +18,10 @@ afterEach(async () => {
 
 const repeatedId = { id: "a", title: "A" };
 
+async function statusOf(path: string, token: string) {
+  return (await world.request("GET", path, undefined, token)).status;
+}
+
 describe("the requests", () => {
   it.each([
     { name: "no known token", path: "/v1/services/sam", body: { title: "Sam" }, token: "wrong", status: 401 },
@@ -61,6 +65,12 @@ describe("the requests", () => {
 
     const status = await (await world.request("GET", "/v1/status", undefined, "ops-token")).json();
     expect(status).toMatchObject({ services: [{ id: "sam", owner: "bots" }], incidents: [], mutes: [] });
+  });
+
+  it("shows agents what is open and nothing else", async () => {
+    expect(await statusOf("/v1/open", "agents-token")).toBe(200);
+    expect(await statusOf("/v1/open", "bots-token")).toBe(403);
+    expect(await statusOf("/v1/status", "agents-token")).toBe(403);
   });
 
   it("sends a test mail and remembers it", async () => {

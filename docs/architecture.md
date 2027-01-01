@@ -32,8 +32,10 @@ Steps 2 and 3 are pure functions of the services, the incidents and the time.
 - A report comes from a service that knows its own work, such as a bot whose
   last answers all failed. A report that only says "I run" proves nothing.
 - An issue comes from Cloudflare ([issues.ts](../src/issues.ts)). It notices the
-  errors that only some visitors met. It waits for the daily summary and opens
-  no incident, because Cloudflare never says that an error has ended.
+  errors that only some visitors met. Agents read it at once from `/v1/open`,
+  and the operator reads it in the daily summary. It opens no incident, because
+  Cloudflare never says that an error has ended. It is over when it is resolved,
+  or not heard for 7 days.
 
 There is no liveness or readiness address for each service. Nothing here
 restarts a Worker or takes it out of a pool, so nobody would act on the answer.
