@@ -15,6 +15,7 @@ error.
 | `GET /v1/history`                        | The mails of the last 90 days (ops)     |
 | `PUT /v1/mutes/{hosts,services}/NAME`    | Opens no new incident for it (ops)      |
 | `DELETE /v1/mutes/{hosts,services}/NAME` | Ends the mute (ops)                     |
+| `POST /issues`                           | Takes a message of Cloudflare Issues    |
 | `GET /health`                            | 200, or 503 when it cannot do its work  |
 
 Changes answer 204. Errors answer 400 (body), 401 (token), 403 (owner), 404 (no
@@ -62,6 +63,13 @@ report again.
 A report replaces the one before it. A problem that is missing from it works.
 Keep each `id` the same while the problem lasts. Notes never cause a mail of
 their own. The daily summary has those of the last report.
+
+## Issues
+
+Cloudflare Issues groups the errors in the code of each Worker, and sends a
+message when one is new or changes its status. A webhook of the Cloudflare
+account points at `/issues`. Its secret is the token of `cloudflare` in
+`TOKENS`, and comes in the header `cf-webhook-auth`.
 
 ## Mute
 

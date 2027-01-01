@@ -53,10 +53,24 @@ export class World {
     return this.mails.map(({ subject }) => subject);
   }
 
-  async request(method: string, path: string, body?: unknown, token = "bots-token"): Promise<Response> {
+  request(method: string, path: string, body?: unknown, token = "bots-token"): Promise<Response> {
+    return this.ask(method, path, { Authorization: `Bearer ${token}` }, body);
+  }
+
+  /** Sends a message the way Cloudflare does. */
+  hearIssue(message: unknown, secret = "cloudflare-secret"): Promise<Response> {
+    return this.ask("POST", "/issues", { "cf-webhook-auth": secret }, message);
+  }
+
+  private async ask(
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    body: unknown,
+  ): Promise<Response> {
     const request = new Request<unknown, IncomingRequestCfProperties>(`https://alerts.example.org${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token}` },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const context = createExecutionContext();

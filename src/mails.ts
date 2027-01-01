@@ -72,7 +72,12 @@ function recoveryText({ members, brokeAt, recoveringSince }: Incident): string {
   );
 }
 
-export function digestMail({ notes, lasting, repeated }: Digest): Mail {
+/** One bad release can open many issues, and the first ones tell enough. */
+const MOST_ISSUES = 20;
+
+export function digestMail({ notes, lasting, repeated, issues }: Digest): Mail {
+  const unlisted = issues.length - MOST_ISSUES;
+
   const sections = [
     section(
       "Still broken",
@@ -85,6 +90,10 @@ export function digestMail({ notes, lasting, repeated }: Digest): Mail {
           `- ${subjectOf(incident)}: ${incident.repeats} times, last on ${formatTime(incident.reopenedAt!)}`,
       ),
     ),
+    section("New errors in the code", [
+      ...issues.slice(0, MOST_ISSUES).map(({ worker, title }) => `- ${worker}: ${title}`),
+      ...(unlisted > 0 ? [`- and ${unlisted} more`] : []),
+    ]),
     ...notes.map(({ title, url, lines }) =>
       section(title, [...lines.map((line) => `- ${line}`), ...(url ? [url] : [])]),
     ),

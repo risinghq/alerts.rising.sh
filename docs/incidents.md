@@ -45,5 +45,10 @@ own service.
 ## The daily summary
 
 It goes out at 8:00 in Lima with the notes of each service, the incidents that
-have lasted 12 hours, and the ones that came back in the last day. When there is
-nothing to say, no mail goes out.
+have lasted 12 hours, the ones that came back in the last day, and the new
+errors in the code of the Workers. When there is nothing to say, no mail goes
+out.
+
+An error is told once, and again only when it returns after someone resolved it
+in Cloudflare. One that is resolved before 8:00 is left out, and so is a scanner
+that looks for secret files.
