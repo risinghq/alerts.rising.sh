@@ -1,16 +1,21 @@
 import { type Context, Hono } from "hono";
-import { cache } from "hono/cache";
 import { createMiddleware } from "hono/factory";
-import type { z } from "zod";
+import { z } from "zod";
 
-import type { Cause } from "./incidents";
-import { ISSUES_SENDER, issueMessage } from "./issues";
+import { definitionBody, reportBody, serviceName } from "../checks/definition";
+import type { Cause } from "../incidents/incidents";
+import { ISSUES_SENDER, issueMessage } from "../issues/issues";
+import { type Refusal, watch } from "../watch";
 import { AGENTS, OPERATOR, holderOf, ownerOf } from "./owners";
-import { definitionBody, muteBody, reportBody, serviceName } from "./requests";
-import { statusPage } from "./status-page";
-import { type Refusal, watch } from "./watch";
 
 type App = { Bindings: Env; Variables: { owner: string } };
+
+const muteBody = z.strictObject({
+  minutes: z
+    .int()
+    .min(1)
+    .max(7 * 24 * 60),
+});
 
 const refusals = {
   unknown: [404, "No such service. Define it first."],
@@ -36,14 +41,7 @@ const only = (...allowed: string[]) =>
 
 const onlyOperator = only(OPERATOR);
 
-/** Visitors share one copy, so that a crowd or a crawler does not reach the Durable Object. */
-const SHARED_FOR = "public, max-age=30";
-
 export const api = new Hono<App>();
-
-api.get("/", cache({ cacheName: "status", cacheControl: SHARED_FOR }), async (context) =>
-  context.html(statusPage(await watch().publicStatus())),
-);
 
 api.get("/health", async (context) =>
   (await watch().isHealthy()) ? context.text("ok") : context.text("not healthy", 503),

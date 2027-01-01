@@ -13,5 +13,7 @@
     "isolatedModules": true,
     "types": ["@cloudflare/vitest-plugin/types", "node"]
   },
-  "include": [".cloudflare/types", "src", "test", "*.ts"]
+  "include": [".cloudflare/types", "src", "test", "cloudflare.config.ts"],
+  // The page runs in the browser too. Its types hide those of the Worker.
+  "exclude": ["src/page"]
 }

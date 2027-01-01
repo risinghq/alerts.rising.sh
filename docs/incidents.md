@@ -2,7 +2,7 @@
 
 An incident is one cause and all that fails because of it. The cause is a host
 or a service. The times below are constants in
-[src/incidents.ts](../src/incidents.ts).
+[incidents.ts](../src/incidents/incidents.ts).
 
 ## What opens one
 

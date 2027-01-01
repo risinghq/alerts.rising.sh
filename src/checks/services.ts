@@ -1,5 +1,5 @@
-import type { Definition, Probe, Problem, Report } from "./requests";
-import { MINUTE, SECOND } from "./time";
+import type { Definition, Probe, Problem, Report } from "./definition";
+import { MINUTE, SECOND } from "../time";
 
 interface Failing extends Problem {
   since: number;

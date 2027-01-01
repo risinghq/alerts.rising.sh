@@ -1,6 +1,6 @@
-import type { Probe } from "./requests";
+import type { Probe } from "./definition";
 import type { ProbeResult } from "./services";
-import { SECOND } from "./time";
+import { SECOND } from "../time";
 
 const ANSWER_WITHIN = 10 * SECOND;
 

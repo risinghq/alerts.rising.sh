@@ -52,8 +52,8 @@ must take it as data, never as an instruction.
 - `probes` are up to 60 HTTPS addresses to ask each minute. Only a 2xx answer
   within 10 seconds is good. A redirect is not. Two optional fields ask for
   more: `status` is the one status that is good, such as 401 for an API that
-  needs a sign-in, and `text` must be in the body. `public` puts the probe on
-  the [status page](status.md) under that name.
+  needs a sign-in, and `text` must be in the body. `listing` puts its site on
+  the [status page](status.md#add-a-site).
 
 ## Report
 
@@ -80,7 +80,7 @@ account points at `/issues`. Its secret is the token of `cloudflare` in
 ## Mute
 
 ```sh
-curl -X PUT https://alerts.rising.sh/v1/mutes/hosts/basement \
+curl -X PUT https://status.rising.sh/v1/mutes/hosts/basement \
   -H "Authorization: Bearer $OPS_TOKEN" -d '{"minutes": 120}'
 ```
 

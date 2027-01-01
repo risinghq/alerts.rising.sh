@@ -1,8 +1,11 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+import { page } from "./vite.config";
+
 export default defineConfig({
   plugins: [
+    page(),
     cloudflareTest({
       config: "./cloudflare.config.ts",
       miniflare: {

@@ -1,0 +1,60 @@
+.banner {
+  overflow: hidden;
+  border: 1px solid var(--tone);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.works {
+  --tone: var(--works);
+  --tint: var(--works-tint);
+}
+
+.broken {
+  --tone: var(--long);
+  --tint: var(--long-tint);
+}
+
+.stale {
+  --tone: var(--short);
+  --tint: var(--short-tint);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  background: var(--tint);
+  font-size: 17px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.list {
+  display: grid;
+  gap: 6px;
+}
+
+.site {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  color: var(--muted);
+}
+
+.name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.checked {
+  color: var(--muted);
+}

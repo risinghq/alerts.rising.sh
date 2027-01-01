@@ -1,6 +1,6 @@
 import type { Digest } from "./digest";
-import { type Incident, type MailKind, type Member, isFailing, untold } from "./incidents";
-import { formatDuration, formatTime } from "./time";
+import { type Incident, type MailKind, type Member, isFailing, untold } from "../incidents/incidents";
+import { formatDuration, formatTime } from "../time";
 
 export interface Mail {
   subject: string;

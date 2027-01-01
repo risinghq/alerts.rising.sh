@@ -1,0 +1,47 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.link {
+  position: relative;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+/* The row is thinner than a finger, so the link reaches past it. */
+.link::before {
+  content: "";
+  position: absolute;
+  inset: -11px -8px;
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.uptime {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.about,
+.broken {
+  font-size: 14px;
+  text-wrap: pretty;
+}
+
+.about {
+  color: var(--muted);
+}
+
+.broken {
+  color: var(--long);
+}
+
+.days {
+  margin-top: 8px;
+}

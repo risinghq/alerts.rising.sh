@@ -12,6 +12,8 @@ const address = z.url({ protocol: /^https$/ }).max(500);
 const hasDistinctIds = (items: { id: string }[]) => new Set(items.map(({ id }) => id)).size === items.length;
 const distinct = { error: "ids must be distinct" };
 
+const listing = z.strictObject({ name: line, group: line, link: address, about: line.optional() });
+
 const probe = z.strictObject({
   id: name,
   title: line,
@@ -20,8 +22,8 @@ const probe = z.strictObject({
   status: z.int().min(200).max(599).optional(),
   /** What the body must contain. */
   text: line.optional(),
-  /** Its name on the status page, which anyone can read. Without it, the page leaves it out. */
-  public: line.optional(),
+  /** What the status page says of it to anyone. Without it, the page leaves it out. */
+  listing: listing.optional(),
 });
 
 const problem = z.strictObject({
@@ -43,13 +45,6 @@ export const definitionBody = z.strictObject({
 export const reportBody = z.strictObject({
   problems: z.array(problem).max(100).refine(hasDistinctIds, distinct).default([]),
   notes: z.array(line).max(20).default([]),
-});
-
-export const muteBody = z.strictObject({
-  minutes: z
-    .int()
-    .min(1)
-    .max(7 * 24 * 60),
 });
 
 export const serviceName = name;

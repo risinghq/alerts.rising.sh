@@ -1,6 +1,6 @@
 import { type FailedAt, joinRecurring, remember } from "./recurrence";
-import { type Clock, type Failure, type Service, failuresOf, findDownHosts } from "./services";
-import { HOUR, MINUTE } from "./time";
+import { type Clock, type Failure, type Service, failuresOf, findDownHosts } from "../checks/services";
+import { HOUR, MINUTE } from "../time";
 
 /** A deploy, a restart or a short network fault is over before this. */
 const WAIT = 5 * MINUTE;

@@ -16,11 +16,20 @@ const dayAndTime = new Intl.DateTimeFormat("en-GB", {
   timeZone,
 });
 
+const weekday = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone,
+});
+
 // Swedish writes a date as 2026-12-31.
 const day = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone });
 const hour = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", timeZone });
 
 export const formatTime = (time: number): string => dayAndTime.format(time);
+
+export const formatDay = (time: number): string => weekday.format(time);
 
 export const localDay = (time: number): string => day.format(time);
 

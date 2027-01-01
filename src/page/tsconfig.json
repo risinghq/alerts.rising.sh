@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
+    "types": ["@solidjs/vite-plugin/boundary-modules", "node", "vite/client"]
+  },
+  "include": [".", "../../vite.config.ts", "../../vitest.config.ts"],
+  "exclude": []
+}
