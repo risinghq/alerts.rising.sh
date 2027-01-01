@@ -4,11 +4,13 @@ import { isDigestDue, readDigest } from "./digest";
 import { type Cause, type Incident, advance, causeKey, mailDue, recordMail } from "./incidents";
 import { type Issue, type IssueMessage, readIssue } from "./issues";
 import { type Mail, digestMail, incidentMail, testMail } from "./mails";
+import { DAYS_SHOWN, type Outage, type Part, brokenParts, publicNames, statusOf } from "./outages";
 import { askAll } from "./probes";
 import type { FailedAt } from "./recurrence";
 import type { Definition, Report } from "./requests";
 import { type ProbeResult, type Service, applyProbes, applyReport, define } from "./services";
-import { HOUR, MINUTE, SECOND, localDay } from "./time";
+import type { PublicStatus } from "./status-page";
+import { DAY, HOUR, MINUTE, SECOND, localDay } from "./time";
 
 /** Passes come each minute. After a longer pause, no silence before it counts. */
 const LONGEST_PAUSE = 3 * MINUTE;
@@ -36,7 +38,9 @@ interface Progress {
   mailStuckSince?: number;
 }
 
-interface HeardIssue extends Issue, Record<string, SqlStorageValue> {
+type Row = Record<string, SqlStorageValue>;
+
+interface HeardIssue extends Issue, Row {
   heardAt: number;
 }
 
@@ -46,6 +50,9 @@ interface Mute {
 }
 
 export type Refusal = "unknown" | "forbidden" | "full";
+
+const isRecent = (passedAt: number | undefined, now: number) =>
+  passedAt !== undefined && now - passedAt <= HEALTHY_PASS_WITHIN;
 
 export const watch = () => exports.Watch.getByName("main");
 
@@ -65,6 +72,8 @@ export class Watch extends DurableObject<Env> {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS issues (id TEXT PRIMARY KEY, worker TEXT, title TEXT, heardAt INTEGER)",
     );
+    this.sql.exec("CREATE TABLE IF NOT EXISTS parts (name TEXT PRIMARY KEY, since INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS outages (part TEXT, brokeAt INTEGER, endedAt INTEGER)");
   }
 
   define(id: string, owner: string, definition: Definition): Refusal | undefined {
@@ -128,10 +137,26 @@ export class Watch extends DurableObject<Env> {
       .toArray();
   }
 
+  /** All that anyone may read. Nothing of a probe leaves here but its public name. */
+  publicStatus(): PublicStatus {
+    const now = Date.now();
+    const checkedAt = this.progress()?.passedAt;
+    const names = publicNames(this.services());
+    const outages = this.outages().filter(({ part }) => names.has(part));
+    const parts = this.parts().filter(({ name }) => names.has(name));
+
+    return {
+      parts: parts.map((part) => statusOf(part, outages, now)),
+      outages: outages.filter(({ endedAt }) => endedAt !== null),
+      checkedAt,
+      isCurrent: isRecent(checkedAt, now),
+    };
+  }
+
   isHealthy(): boolean {
     const now = Date.now();
     const progress = this.progress();
-    if (!progress || now - progress.passedAt > HEALTHY_PASS_WITHIN) return false;
+    if (!progress || !isRecent(progress.passedAt, now)) return false;
 
     return progress.mailStuckSince === undefined || now - progress.mailStuckSince <= HEALTHY_MAIL_WITHIN;
   }
@@ -150,6 +175,7 @@ export class Watch extends DurableObject<Env> {
     const progress = this.startPass(now);
     const services = this.saveProbes(results, now);
     const incidents = this.saveIncidents(services, now, progress.watchingSince);
+    this.saveOutages(services, incidents, now);
 
     const isMorning = isDigestDue(progress.digestDay, now);
     const [areMailed, isSummed] = await Promise.all([
@@ -207,6 +233,48 @@ export class Watch extends DurableObject<Env> {
 
     return incidents;
   }
+
+  /** Keeps what the status page shows. Incidents are forgotten after a day. */
+  private saveOutages(services: Service[], incidents: Incident[], now: number): void {
+    const known = new Set(this.parts().map(({ name }) => name));
+    const added = [...publicNames(services)].filter((name) => !known.has(name));
+    for (const name of added) this.sql.exec("INSERT INTO parts VALUES (?, ?)", name, now);
+
+    const broken = brokenParts(services, incidents);
+    const outages = this.outages();
+    const ongoing = new Set(outages.filter(({ endedAt }) => endedAt === null).map(({ part }) => part));
+
+    for (const part of ongoing) {
+      if (!broken.has(part))
+        this.sql.exec("UPDATE outages SET endedAt = ? WHERE part = ? AND endedAt IS NULL", now, part);
+    }
+    for (const [part, since] of broken) {
+      if (!ongoing.has(part)) this.startOutage(part, since, outages);
+    }
+
+    const oldest = now - DAYS_SHOWN * DAY;
+    if (outages.some(({ endedAt }) => endedAt !== null && endedAt < oldest))
+      this.sql.exec("DELETE FROM outages WHERE endedAt < ?", oldest);
+  }
+
+  /** A problem that comes and goes is one outage, dated from its first failure. */
+  private startOutage(part: string, since: number, outages: Outage[]): void {
+    const last = outages.find((outage) => outage.part === part);
+    if (last?.endedAt && last.endedAt >= since) {
+      const { brokeAt } = last;
+      this.sql.exec("UPDATE outages SET endedAt = NULL WHERE part = ? AND brokeAt = ?", part, brokeAt);
+
+      return;
+    }
+
+    this.sql.exec("INSERT INTO outages VALUES (?, ?, NULL)", part, since);
+  }
+
+  private parts = () => this.sql.exec<Part & Row>("SELECT * FROM parts ORDER BY name").toArray();
+
+  /** Newest first. */
+  private outages = () =>
+    this.sql.exec<Outage & Row>("SELECT * FROM outages ORDER BY brokeAt DESC, part").toArray();
 
   private async mailIncidents(incidents: Incident[], now: number): Promise<boolean> {
     const sending = incidents.map(async (incident) => {

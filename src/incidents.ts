@@ -67,7 +67,7 @@ export interface World {
 export const causeKey = (cause: Cause): string =>
   "host" in cause ? `host:${cause.host}` : `service:${cause.service}`;
 
-const isOpen = ({ closedAt }: Incident) => closedAt === undefined;
+export const isOpen = ({ closedAt }: Incident) => closedAt === undefined;
 
 export const isFailing = ({ clearedAt }: Member): boolean => clearedAt === undefined;
 
@@ -194,7 +194,7 @@ function openDue(known: Incident[], free: Failure[], downHosts: Set<string>, now
   return due.reduce((incidents, group) => openOne(incidents, causeOf(group[0]!), group, now), known);
 }
 
-const isLasting = ({ since, confirmedAt }: Failure) => confirmedAt - since >= WAIT;
+export const isLasting = ({ since, confirmedAt }: Failure) => confirmedAt - since >= WAIT;
 
 function openOne(incidents: Incident[], cause: Cause, members: Failure[], now: number): Incident[] {
   const previous = incidents.find((incident) => isReturn(incident, cause, members, now));

@@ -1,8 +1,12 @@
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
 export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
 
 const timeZone = "America/Lima";
+
+/** Peru keeps one offset all year, so each of its days has 24 hours. */
+const BEHIND_UTC = 5 * HOUR;
 
 const dayAndTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -19,6 +23,8 @@ const hour = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", timeZone });
 export const formatTime = (time: number): string => dayAndTime.format(time);
 
 export const localDay = (time: number): string => day.format(time);
+
+export const startOfDay = (time: number): number => time - ((time - BEHIND_UTC) % DAY);
 
 export const localHour = (time: number): number => Number(hour.format(time));
 

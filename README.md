@@ -30,5 +30,7 @@ curl -X PUT https://alerts.rising.sh/v1/services/shop/report \
 - A problem that returns within six hours continues its incident.
 - Notes, such as counts of log errors, go in one daily summary.
 - Hosts and services can be muted during planned work.
+- A public page, [status.rising.sh](https://status.rising.sh), shows the sites
+  that were given a public name, and their last 90 days.
 
 The [manual](docs/README.md) has the rest.
